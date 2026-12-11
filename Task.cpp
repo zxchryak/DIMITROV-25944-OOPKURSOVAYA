@@ -1,7 +1,17 @@
-#include "Task.h"
+п»ї#include "Task.h"
 #include <utility>
+Task::Task(int id, int projectId, int memberId, std::string title, std::string deadline, Priority priority) : taskNumber(id), projectNumber(projectId), memberNumber(memberId), taskTitle(std::move(title)), dueDate(std::move(deadline)), taskPriority(priority) {}
 
-Task::Task(std::string title, std::string deadline, Priority priority) : taskTitle(std::move(title)), dueDate(std::move(deadline)), taskPriority(priority) {
+int Task::id() const {
+    return taskNumber;
+}
+
+int Task::projectId() const {
+    return projectNumber;
+}
+
+int Task::memberId() const {
+    return memberNumber;
 }
 
 const std::string& Task::title() const {
@@ -27,23 +37,23 @@ void Task::setStatus(Status status) {
 const char* priorityName(Priority priority) {
     switch (priority) {
     case Priority::Low:
-        return "Низкий";
+        return "РќРёР·РєРёР№";
     case Priority::Normal:
-        return "Обычный";
+        return "РћР±С‹С‡РЅС‹Р№";
     case Priority::High:
-        return "Высокий";
+        return "Р’С‹СЃРѕРєРёР№";
     }
-    return "Неизвестный";
+    return "РќРµРёР·РІРµСЃС‚РЅС‹Р№";
 }
 
 const char* statusName(Status status) {
     switch (status) {
     case Status::New:
-        return "Новая";
+        return "РќРѕРІР°СЏ";
     case Status::InProgress:
-        return "В работе";
+        return "Р’ СЂР°Р±РѕС‚Рµ";
     case Status::Done:
-        return "Готово";
+        return "Р“РѕС‚РѕРІРѕ";
     }
-    return "Неизвестный";
+    return "РќРµРёР·РІРµСЃС‚РЅС‹Р№";
 }

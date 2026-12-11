@@ -1,4 +1,4 @@
-#include "Task.h"
+п»ї#include "TaskManager.h"
 #include <iostream>
 #ifdef _WIN32
 #include <windows.h>
@@ -8,11 +8,22 @@ int main() {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
 #endif
-    Task task("Сверстать главную страницу", "2026-12-20", Priority::High);
-    std::cout << "Задача: " << task.title() << '\n'
-        << "Дедлайн: " << task.deadline() << '\n'
-        << "Приоритет: " << priorityName(task.priority()) << '\n'
-        << "Статус: " << statusName(task.status()) << '\n';
-    task.setStatus(Status::InProgress);
-    std::cout << "Новый статус: " << statusName(task.status()) << '\n';
+    TaskManager manager;
+    const int projectId = manager.addProject("РЎР°Р№С‚ РєР°С„РµРґСЂС‹");
+    const int memberId = manager.addMember("Р”Р°С€Р°");
+    if (!manager.addTask(projectId, memberId, "РЎРІРµСЂСЃС‚Р°С‚СЊ РіР»Р°РІРЅСѓСЋ СЃС‚СЂР°РЅРёС†Сѓ", "2026-12-20", Priority::High)) {
+        std::cerr << "РќРµ СѓРґР°Р»РѕСЃСЊ РґРѕР±Р°РІРёС‚СЊ Р·Р°РґР°С‡Сѓ.\n";
+        return 1;
+    }
+    manager.changeTaskStatus(1, Status::InProgress);
+    for (const Task& task : manager.tasks()) {
+        const Project* project = manager.findProject(task.projectId());
+        const TeamMember* member = manager.findMember(task.memberId());
+        std::cout << "РџСЂРѕРµРєС‚: " << project->name << '\n';
+        std::cout << "Р—Р°РґР°С‡Р° #" << task.id() << ": " << task.title() << '\n';
+        std::cout << "РСЃРїРѕР»РЅРёС‚РµР»СЊ: " << member->name << '\n';
+        std::cout << "Р”РµРґР»Р°Р№РЅ: " << task.deadline() << '\n';
+        std::cout << "РџСЂРёРѕСЂРёС‚РµС‚: " << priorityName(task.priority()) << '\n';
+        std::cout << "РЎС‚Р°С‚СѓСЃ: " << statusName(task.status()) << '\n';
+    }
 }
