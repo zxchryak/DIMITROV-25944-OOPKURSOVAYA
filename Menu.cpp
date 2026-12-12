@@ -14,7 +14,6 @@ namespace {
             return false;
         }
         std::cout << prompt << std::flush;
-
 #ifdef _WIN32
         // для перевода в utf8
         const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
@@ -109,14 +108,23 @@ namespace {
         }
     }
 
-    void createTask(TaskManager& manager) {
+    struct TaskDetails {
+        int projectId;
+        int memberId;
+        std::string title;
+        std::string deadline;
+        Priority priority;
+    };
+
+    std::optional<TaskDetails> readTaskDetails(const TaskManager& manager) {
         if (manager.members().empty()) {
             std::cout << "Сначала добавьте исполнителя.\n";
-            return;
+            return std::nullopt;
         }
+
         const auto projectId = chooseProject(manager);
         if (!projectId) {
-            return;
+            return std::nullopt;
         }
 
         for (const TeamMember& member : manager.members()) {
@@ -125,26 +133,49 @@ namespace {
 
         const auto memberId = readNumber("Номер исполнителя (0 — назад): ", 0, manager.members().back().id);
         if (!memberId || *memberId == 0) {
-            return;
+            return std::nullopt;
         }
 
         std::string title;
+        if (!readText("Название задачи: ", title)) {
+            return std::nullopt;
+        }
+
         std::string deadline;
-        if (!readText("Название задачи: ", title) || !readText("Дедлайн (ГГГГ-ММ-ДД): ", deadline)) {
-            return;
+        while (true) {
+            if (!readText("Дедлайн (ГГГГ-ММ-ДД): ", deadline)) {
+                return std::nullopt;
+            }
+            if (isValidDeadline(deadline)) {
+                break;
+            }
+            std::cout << "Введите существующую дату в формате ГГГГ-ММ-ДД.\n";
         }
 
         const auto priority = readNumber("Приоритет (1 — низкий, 2 — обычный, 3 — высокий, 0 — назад): ", 0, 3);
-        if(!priority || *priority == 0) {
+        if (!priority || *priority == 0) {
+            return std::nullopt;
+        }
+
+        return TaskDetails{*projectId, *memberId, title, deadline, static_cast<Priority>(*priority)};
+    }
+
+    void createTask(TaskManager& manager) {
+        const auto details = readTaskDetails(manager);
+        if (!details) {
             return;
         }
 
-        if (manager.addTask(*projectId, *memberId, title, deadline, static_cast<Priority>(*priority))) {
+        if (manager.addTask(details->projectId, details->memberId, details->title, details->deadline, details->priority)) {
             std::cout << "Задача #" << manager.tasks().back().id() << " добавлена.\n";
-        }
-        else {
+        } else {
             std::cout << "Не удалось добавить задачу.\n";
         }
+    }
+
+    void printTask(const Task& task, const TaskManager& manager) {
+        const TeamMember* member = manager.findMember(task.memberId());
+        std::cout << task.id() << " | " << task.title() << " | " << member->name << " | " << task.deadline() << " | " << priorityName(task.priority()) << " | " << statusName(task.status()) << '\n';
     }
 
     void showProjectTasks(const TaskManager& manager) {
@@ -152,28 +183,32 @@ namespace {
         if (!projectId) {
             return;
         }
+        const auto filter = readNumber("Статус (0 — все, 1 — новые, 2 — в работе, 3 — готовые): ", 0, 3);
+        if (!filter) {
+            return;
+        }
         std::cout << "\nПроект: " << manager.findProject(*projectId)->name << '\n';
         bool foundTask = false;
+
         for (const Task& task : manager.tasks()) {
-            if (task.projectId() != *projectId) {
+            if (task.projectId() != *projectId || (*filter != 0 && task.status() != static_cast<Status>(*filter))) {
                 continue;
             }
             if (!foundTask) {
                 std::cout << "Номер | Задача | Исполнитель | Дедлайн | Приоритет | Статус\n";
                 foundTask = true;
             }
-            const TeamMember* member = manager.findMember(task.memberId());
-            std::cout << task.id() << " | " << task.title() << " | " << member->name << " | " << task.deadline() << " | " << priorityName(task.priority()) << " | " << statusName(task.status()) << '\n';
+            printTask(task, manager);
         }
         if (!foundTask) {
-            std::cout << "В проекте пока нет задач.\n";
+            std::cout << "Задач по выбранным условиям нет.\n";
         }
     }
 
-    void changeStatus(TaskManager& manager) {
+    std::optional<int> chooseTask(const TaskManager& manager) {
         if (manager.tasks().empty()) {
             std::cout << "Сначала создайте задачу.\n";
-            return;
+            return std::nullopt;
         }
         for (const Task& task : manager.tasks()) {
             const Project* project = manager.findProject(task.projectId());
@@ -181,6 +216,14 @@ namespace {
         }
         const auto taskId = readNumber("Номер задачи (0 — назад): ", 0, manager.tasks().back().id());
         if (!taskId || *taskId == 0) {
+            return std::nullopt;
+        }
+        return taskId;
+    }
+
+    void changeStatus(TaskManager& manager) {
+        const auto taskId = chooseTask(manager);
+        if (!taskId) {
             return;
         }
         const auto status = readNumber("Статус (1 — новая, 2 — в работе, 3 — готово, 0 — назад): ", 0, 3);
@@ -192,18 +235,36 @@ namespace {
         }
     }
 
+    void editTask(TaskManager& manager) {
+        const auto taskId = chooseTask(manager);
+        if (!taskId) {
+            return;
+        }
+        std::cout << "Введите новые данные задачи.\n";
+        const auto details = readTaskDetails(manager);
+        if (!details) {
+            return;
+        }
+        if (manager.editTask(*taskId, details->projectId, details->memberId, details->title, details->deadline, details->priority)) {
+            std::cout << "Задача обновлена.\n";
+        } else {
+            std::cout << "Не удалось обновить задачу.\n";
+        }
+    }
+
 }
 
 void runMenu(TaskManager& manager) {
     std::cout << "Управление задачами команды\n";
     while (true) {
         std::cout << "\n1. Создать проект\n"
-            "2. Добавить исполнителя\n"
-            "3. Создать задачу\n"
-            "4. Показать задачи проекта\n"
-            "5. Изменить статус задачи\n"
-            "0. Выйти\n";
-        const auto choice = readNumber("Действие: ", 0, 5);
+                     "2. Добавить исполнителя\n"
+                     "3. Создать задачу\n"
+                     "4. Показать задачи проекта\n"
+                     "5. Изменить статус задачи\n"
+                     "6. Редактировать задачу\n"
+                     "0. Сохранить и выйти\n";
+        const auto choice = readNumber("Действие: ", 0, 6);
         if (!choice || *choice == 0) {
             return;
         }
@@ -222,6 +283,9 @@ void runMenu(TaskManager& manager) {
             break;
         case 5:
             changeStatus(manager);
+            break;
+        case 6:
+            editTask(manager);
             break;
         }
     }

@@ -18,6 +18,7 @@ public:
     int addProject(std::string name);
     int addMember(std::string name);
     bool addTask(int projectId, int memberId, std::string title, std::string deadline, Priority priority);
+    bool editTask(int taskId, int projectId, int memberId, std::string title, std::string deadline, Priority priority);
     bool changeTaskStatus(int taskId, Status status);
     const Project* findProject(int projectId) const;
     const TeamMember* findMember(int memberId) const;
@@ -29,3 +30,5 @@ private:
     std::vector<TeamMember> memberList;
     std::vector<Task> taskList;
 };
+
+bool isValidDeadline(const std::string& deadline);
