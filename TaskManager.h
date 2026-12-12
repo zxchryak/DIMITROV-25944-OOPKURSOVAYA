@@ -22,6 +22,8 @@ public:
     const Project* findProject(int projectId) const;
     const TeamMember* findMember(int memberId) const;
     const std::vector<Task>& tasks() const;
+    const std::vector<Project>& projects() const;
+    const std::vector<TeamMember>& members() const;
 private:
     std::vector<Project> projectList;
     std::vector<TeamMember> memberList;

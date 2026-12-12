@@ -48,3 +48,11 @@ const TeamMember* TaskManager::findMember(int memberId) const {
 const std::vector<Task>& TaskManager::tasks() const {
     return taskList;
 }
+
+const std::vector<Project>& TaskManager::projects() const {
+    return projectList;
+}
+
+const std::vector<TeamMember>& TaskManager::members() const {
+    return memberList;
+}
