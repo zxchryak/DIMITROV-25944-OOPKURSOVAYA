@@ -12,7 +12,6 @@ protected:
     fs::path testDirectory;
 
     void SetUp() override {
-        // Storage использует относительные пути. Каждый тест получает свою папку.
         const auto name = "TeamTasksTest-" + std::to_string(std::random_device{}());
         const auto folder = fs::temp_directory_path() / name;
         ASSERT_TRUE(fs::create_directory(folder));
