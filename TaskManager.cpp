@@ -1,48 +1,162 @@
 ﻿#include "TaskManager.h"
-#include <cstddef>
+#include <algorithm>
+#include <climits>
 #include <utility>
 
+namespace {
+    bool validName(const std::string& name) {
+        return name.find_first_not_of(" \t\r") != std::string::npos && name.find_first_of("\r\n") == std::string::npos;
+    }
+}
+
 int TaskManager::addProject(std::string name) {
-    const int id = static_cast<int>(projectList.size()) + 1;
-    projectList.push_back({ id, std::move(name) });
-    return id;
+    if (!validName(name) || nextProjectId == INT_MAX) {
+        return 0;
+    }
+    projectList.push_back({ nextProjectId, std::move(name) });
+    return nextProjectId++;
+}
+
+bool TaskManager::renameProject(int projectId, std::string name) {
+    for (Project& project : projectList) {
+        if (project.id == projectId && validName(name)) {
+            project.name = std::move(name);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TaskManager::deleteProject(int projectId) {
+    for (auto project = projectList.begin(); project != projectList.end(); ++project) {
+        if (project->id == projectId) {
+            auto firstRemoved = std::remove_if(taskList.begin(), taskList.end(), [projectId](const Task& task) {
+                return task.projectId() == projectId;
+            });
+            taskList.erase(firstRemoved, taskList.end());
+            projectList.erase(project);
+            return true;
+        }
+    }
+    return false;
+}
+
+int TaskManager::projectTaskCount(int projectId) const {
+    int count = 0;
+    for (const Task& task : taskList) {
+        if (task.projectId() == projectId) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 int TaskManager::addMember(std::string name) {
-    const int id = static_cast<int>(memberList.size()) + 1;
-    memberList.push_back({ id, std::move(name) });
-    return id;
+    if (!validName(name) || nextMemberId == INT_MAX) {
+        return 0;
+    }
+    memberList.push_back({ nextMemberId, std::move(name) });
+    return nextMemberId++;
+}
+
+bool TaskManager::renameMember(int memberId, std::string name) {
+    for (TeamMember& member : memberList) {
+        if (member.id == memberId && validName(name)) {
+            member.name = std::move(name);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TaskManager::deleteMember(int memberId) {
+    for (const Task& task : taskList) {
+        if (task.memberId() == memberId) {
+            return false;
+        }
+    }
+    for (auto member = memberList.begin(); member != memberList.end(); ++member) {
+        if (member->id == memberId) {
+            memberList.erase(member);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TaskManager::validTaskDetails(int projectId, int memberId, const std::string& title, const std::string& deadline) const {
+    return findProject(projectId) && findMember(memberId) && isValidDeadline(deadline) && validName(title);
 }
 
 bool TaskManager::addTask(int projectId, int memberId, std::string title, std::string deadline, Priority priority) {
-    if (!findProject(projectId) || !findMember(memberId) || !isValidDeadline(deadline)) {
+    if (nextTaskId == INT_MAX || !validTaskDetails(projectId, memberId, title, deadline)) {
         return false;
     }
-    const int id = static_cast<int>(taskList.size()) + 1;
-    taskList.emplace_back(id, projectId, memberId, std::move(title), std::move(deadline), priority);
+    taskList.emplace_back(nextTaskId, projectId, memberId, std::move(title), std::move(deadline), priority);
+    ++nextTaskId;
     return true;
 }
 
+// После удаления задачи её номер уже не совпадает с позицией в списке.
+int TaskManager::taskIndex(int taskId) const {
+    for (int i = 0; i < static_cast<int>(taskList.size()); ++i) {
+        if (taskList[i].id() == taskId) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+const Task* TaskManager::findTask(int taskId) const {
+    const int index = taskIndex(taskId);
+    return index == -1 ? nullptr : &taskList[index];
+}
+
 bool TaskManager::changeTaskStatus(int taskId, Status status) {
-    if (taskId < 1 || static_cast<std::size_t>(taskId) > taskList.size()) {
+    const int index = taskIndex(taskId);
+    if (index == -1) {
         return false;
     }
-    taskList[taskId - 1].setStatus(status);
+    taskList[index].setStatus(status);
+    return true;
+}
+
+bool TaskManager::editTask(int taskId, int projectId, int memberId, std::string title, std::string deadline, Priority priority) {
+    const int index = taskIndex(taskId);
+    if (index == -1 || !validTaskDetails(projectId, memberId, title, deadline)) {
+        return false;
+    }
+    Task updated(taskId, projectId, memberId, std::move(title), std::move(deadline), priority);
+    updated.setStatus(taskList[index].status());
+    taskList[index] = std::move(updated);
+    return true;
+}
+
+bool TaskManager::deleteTask(int taskId) {
+    const int index = taskIndex(taskId);
+    if (index == -1) {
+        return false;
+    }
+    taskList.erase(taskList.begin() + index);
     return true;
 }
 
 const Project* TaskManager::findProject(int projectId) const {
-    if (projectId < 1 || static_cast<std::size_t>(projectId) > projectList.size()) {
-        return nullptr;
+    for (const Project& project : projectList) {
+        if (project.id == projectId) {
+            return &project;
+        }
     }
-    return &projectList[projectId - 1];
+    return nullptr;
 }
 
 const TeamMember* TaskManager::findMember(int memberId) const {
-    if (memberId < 1 || static_cast<std::size_t>(memberId) > memberList.size()) {
-        return nullptr;
+    for (const TeamMember& member : memberList) {
+        if (member.id == memberId) {
+            return &member;
+        }
     }
-    return &memberList[memberId - 1];
+    return nullptr;
 }
 
 const std::vector<Task>& TaskManager::tasks() const {
@@ -82,20 +196,4 @@ bool isValidDeadline(const std::string& deadline) {
     }
 
     return day <= daysInMonth[month - 1];
-}
-
-bool TaskManager::editTask(int taskId, int projectId, int memberId, std::string title, std::string deadline, Priority priority) {
-    if (taskId < 1 || static_cast<std::size_t>(taskId) > taskList.size()) {
-        return false;
-    }
-
-    if (!findProject(projectId) || !findMember(memberId) || !isValidDeadline(deadline)) {
-        return false;
-    }
-
-    Task& task = taskList[taskId - 1];
-    Task updatedTask(taskId, projectId, memberId, std::move(title), std::move(deadline), priority);
-    updatedTask.setStatus(task.status());
-    task = std::move(updatedTask);
-    return true;
 }

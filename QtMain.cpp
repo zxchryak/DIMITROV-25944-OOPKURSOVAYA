@@ -17,51 +17,102 @@
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QStatusBar>
-#include <QStringList>
+#include <QColor>
 #include <QTableWidget>
 #include <QVBoxLayout>
-#include <algorithm>
 #include <utility>
 
 class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(TaskManager taskManager) : manager(std::move(taskManager)) {
         setWindowTitle("Управление задачами команды");
-        resize(1000, 600);
+        resize(1120, 640);
         auto* splitter = new QSplitter(Qt::Horizontal, this);
         setCentralWidget(splitter);
+        setupSidebar(splitter);
+        setupTaskArea(splitter);
+        splitter->setChildrenCollapsible(false);
+        splitter->setSizes({ 310, 810 });
+        splitter->setStretchFactor(1, 1);
+        refreshLists(0, 0);
+    }
+
+private:
+    TaskManager manager;
+    QListWidget* projectList = new QListWidget(this);
+    QListWidget* memberList = new QListWidget(this);
+    QLabel* projectHeading = new QLabel(this);
+    QLabel* emptyMessage = new QLabel(this);
+    QLabel* statistics = new QLabel(this);
+    QComboBox* statusFilter = new QComboBox(this);
+    QTableWidget* taskTable = new QTableWidget(this);
+    QPushButton* renameProjectButton = new QPushButton("Изменить", this);
+    QPushButton* deleteProjectButton = new QPushButton("Удалить", this);
+    QPushButton* renameMemberButton = new QPushButton("Изменить", this);
+    QPushButton* deleteMemberButton = new QPushButton("Удалить", this);
+    QPushButton* addTaskButton = new QPushButton("Добавить задачу", this);
+    QPushButton* editTaskButton = new QPushButton("Редактировать", this);
+    QPushButton* deleteTaskButton = new QPushButton("Удалить задачу", this);
+
+    void addListSection(QVBoxLayout* layout, QListWidget* list, QPushButton* add, QPushButton* rename, QPushButton* remove) {
+        auto* buttons = new QHBoxLayout;
+        buttons->addWidget(add);
+        buttons->addWidget(rename);
+        buttons->addWidget(remove);
+        layout->addWidget(new QLabel("<b>" + list->accessibleName() + "</b>"));
+        layout->addWidget(list, 1);
+        layout->addLayout(buttons);
+    }
+
+    void setupSidebar(QSplitter* splitter) {
         auto* sidebar = new QWidget(splitter);
         auto* sidebarLayout = new QVBoxLayout(sidebar);
-        auto* addProjectButton = new QPushButton("Новый проект", sidebar);
-        auto* addMemberButton = new QPushButton("Добавить исполнителя", sidebar);
+        sidebarLayout->setSpacing(8);
 
         projectList->setAccessibleName("Проекты");
-        sidebarLayout->addWidget(new QLabel("Проекты", sidebar));
-        sidebarLayout->addWidget(projectList, 1);
-        sidebarLayout->addWidget(addProjectButton);
-        sidebarLayout->addWidget(addMemberButton);
+        memberList->setAccessibleName("Исполнители");
+        auto* addProjectButton = new QPushButton("Добавить", sidebar);
+        auto* addMemberButton = new QPushButton("Добавить", sidebar);
+        addProjectButton->setAccessibleName("Добавить проект");
+        addMemberButton->setAccessibleName("Добавить исполнителя");
 
+        addListSection(sidebarLayout, projectList, addProjectButton, renameProjectButton, deleteProjectButton);
+        sidebarLayout->addSpacing(8);
+        addListSection(sidebarLayout, memberList, addMemberButton, renameMemberButton, deleteMemberButton);
+
+        connect(addProjectButton, &QPushButton::clicked, this, [this] { editProject(0); });
+        connect(renameProjectButton, &QPushButton::clicked, this, [this] { editProject(selectedId(projectList)); });
+        connect(deleteProjectButton, &QPushButton::clicked, this, &MainWindow::deleteProject);
+        connect(addMemberButton, &QPushButton::clicked, this, [this] { editMember(0); });
+        connect(renameMemberButton, &QPushButton::clicked, this, [this] { editMember(selectedId(memberList)); });
+        connect(deleteMemberButton, &QPushButton::clicked, this, &MainWindow::deleteMember);
+        connect(projectList, &QListWidget::currentRowChanged, this, &MainWindow::refreshTasks);
+        connect(memberList, &QListWidget::currentRowChanged, this, &MainWindow::refreshTasks);
+    }
+
+    void setupTaskArea(QSplitter* splitter) {
         auto* content = new QWidget(splitter);
         auto* contentLayout = new QVBoxLayout(content);
         auto* toolbar = new QHBoxLayout;
-
         QFont headingFont = projectHeading->font();
         headingFont.setBold(true);
         headingFont.setPointSize(16);
         projectHeading->setFont(headingFont);
+        projectHeading->setTextFormat(Qt::PlainText);
+        projectHeading->setWordWrap(true);
 
         statusFilter->setAccessibleName("Фильтр по статусу");
         statusFilter->addItem("Все статусы", 0);
         addStatuses(*statusFilter);
-
         toolbar->addWidget(addTaskButton);
         toolbar->addWidget(editTaskButton);
+        toolbar->addWidget(deleteTaskButton);
         toolbar->addStretch();
         toolbar->addWidget(statusFilter);
 
-        taskTable->setAccessibleName("Задачи проекта");
-        taskTable->setColumnCount(5);
-        taskTable->setHorizontalHeaderLabels({ "Задача", "Исполнитель", "Дедлайн", "Приоритет", "Статус" });
+        taskTable->setAccessibleName("Задачи");
+        taskTable->setColumnCount(6);
+        taskTable->setHorizontalHeaderLabels({ "Задача", "Проект", "Исполнитель", "Дедлайн", "Приоритет", "Статус" });
         taskTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
         taskTable->setSelectionBehavior(QAbstractItemView::SelectRows);
         taskTable->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -69,51 +120,35 @@ public:
         taskTable->verticalHeader()->hide();
         taskTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
         taskTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+        taskTable->horizontalHeader()->setMinimumSectionSize(95);
 
         emptyMessage->setWordWrap(true);
         contentLayout->addWidget(projectHeading);
         contentLayout->addLayout(toolbar);
         contentLayout->addWidget(emptyMessage);
         contentLayout->addWidget(taskTable, 1);
+        contentLayout->addWidget(statistics);
 
-        splitter->setCollapsible(0, false);
-        splitter->setCollapsible(1, false);
-        splitter->setSizes({ 225, 775 });
-        splitter->setStretchFactor(1, 1);
-
-        connect(addProjectButton, &QPushButton::clicked, this, &MainWindow::addProject);
-        connect(addMemberButton, &QPushButton::clicked, this, &MainWindow::addMember);
-        connect(projectList, &QListWidget::currentRowChanged, this, &MainWindow::refreshTasks);
         connect(statusFilter, &QComboBox::currentIndexChanged, this, &MainWindow::refreshTasks);
-        connect(addTaskButton, &QPushButton::clicked, this, [this] { openTaskForm(0); });
+        connect(addTaskButton, &QPushButton::clicked, this, [this] { openTaskForm(nullptr); });
         connect(editTaskButton, &QPushButton::clicked, this, &MainWindow::openSelectedTask);
+        connect(deleteTaskButton, &QPushButton::clicked, this, &MainWindow::deleteTask);
         connect(taskTable, &QTableWidget::cellDoubleClicked, this, &MainWindow::openSelectedTask);
         connect(taskTable, &QTableWidget::itemSelectionChanged, this, [this] {
-            editTaskButton->setEnabled(selectedTaskId() != 0);
-            });
-
-        refreshProjects();
+            const bool selected = selectedTaskId() != 0;
+            editTaskButton->setEnabled(selected);
+            deleteTaskButton->setEnabled(selected);
+        });
     }
-
-private:
-    TaskManager manager;
-
-    QListWidget* projectList = new QListWidget(this);
-    QLabel* projectHeading = new QLabel(this);
-    QLabel* emptyMessage = new QLabel(this);
-    QComboBox* statusFilter = new QComboBox(this);
-    QTableWidget* taskTable = new QTableWidget(this);
-    QPushButton* addTaskButton = new QPushButton("Добавить задачу", this);
-    QPushButton* editTaskButton = new QPushButton("Редактировать", this);
 
     static void addStatuses(QComboBox& box) {
-        box.addItem("Новая", static_cast<int>(Status::New));
-        box.addItem("В работе", static_cast<int>(Status::InProgress));
-        box.addItem("Готово", static_cast<int>(Status::Done));
+        for (Status status : {Status::New, Status::InProgress, Status::Done}) {
+            box.addItem(QString::fromUtf8(statusName(status)), static_cast<int>(status));
+        }
     }
 
-    int selectedProjectId() const {
-        const auto* item = projectList->currentItem();
+    static int selectedId(const QListWidget* list) {
+        const auto* item = list->currentItem();
         return item ? item->data(Qt::UserRole).toInt() : 0;
     }
 
@@ -122,68 +157,106 @@ private:
         return item && item->isSelected() ? item->data(Qt::UserRole).toInt() : 0;
     }
 
-    void refreshProjects(int projectId = 0) {
-        {
-            const QSignalBlocker blocker(projectList);
-            projectList->clear();
+    void addListItem(QListWidget* list, const std::string& name, int id, int selected) {
+        auto* item = new QListWidgetItem(QString::fromStdString(name), list);
+        item->setData(Qt::UserRole, id);
+        if (id == selected) {
+            list->setCurrentItem(item);
+        }
+    }
 
-            int selectedRow = 0;
-            for (const Project& project : manager.projects()) {
-                auto* item = new QListWidgetItem(QString::fromStdString(project.name), projectList);
-                item->setData(Qt::UserRole, project.id);
-
-                if (project.id == projectId) {
-                    selectedRow = projectList->row(item);
-                }
-            }
-
-            if (projectList->count() > 0) {
-                projectList->setCurrentRow(selectedRow);
-            }
+    void refreshLists(int projectId, int memberId) {
+        const QSignalBlocker blockProjects(projectList);
+        const QSignalBlocker blockMembers(memberList);
+        projectList->clear();
+        projectList->addItem("Все проекты");
+        projectList->setCurrentRow(0);
+        for (const Project& project : manager.projects()) {
+            addListItem(projectList, project.name, project.id, projectId);
         }
 
+        memberList->clear();
+        memberList->addItem("Все исполнители");
+        memberList->setCurrentRow(0);
+        for (const TeamMember& member : manager.members()) {
+            addListItem(memberList, member.name, member.id, memberId);
+        }
         refreshTasks();
     }
 
+    void addTaskRow(const Task& task, bool overdue) {
+        const int row = taskTable->rowCount();
+        taskTable->insertRow(row);
+        auto* title = new QTableWidgetItem(QString::fromStdString(task.title()));
+        title->setData(Qt::UserRole, task.id());
+        auto* deadline = new QTableWidgetItem(QString::fromStdString(task.deadline()));
+        if (overdue) {
+            deadline->setForeground(QColor("#dc3545"));
+            deadline->setToolTip("Срок выполнения истёк");
+        }
+        const Project* project = manager.findProject(task.projectId());
+        const TeamMember* member = manager.findMember(task.memberId());
+        taskTable->setItem(row, 0, title);
+        taskTable->setItem(row, 1, new QTableWidgetItem(QString::fromStdString(project->name)));
+        taskTable->setItem(row, 2, new QTableWidgetItem(QString::fromStdString(member->name)));
+        taskTable->setItem(row, 3, deadline);
+        taskTable->setItem(row, 4, new QTableWidgetItem(QString::fromUtf8(priorityName(task.priority()))));
+        taskTable->setItem(row, 5, new QTableWidgetItem(QString::fromUtf8(statusName(task.status()))));
+    }
+
     void refreshTasks() {
-        const int projectId = selectedProjectId();
+        const int projectId = selectedId(projectList);
+        const int memberId = selectedId(memberList);
         const int filter = statusFilter->currentData().toInt();
         const Project* project = manager.findProject(projectId);
-
-        projectHeading->setText(project ? QString::fromStdString(project->name) : QString("Задачи"));
-        addTaskButton->setEnabled(project && !manager.members().empty());
+        projectHeading->setText(project ? QString::fromStdString(project->name) : "Все проекты");
+        renameProjectButton->setEnabled(projectId != 0);
+        deleteProjectButton->setEnabled(projectId != 0);
+        renameMemberButton->setEnabled(memberId != 0);
+        deleteMemberButton->setEnabled(memberId != 0);
+        addTaskButton->setEnabled(!manager.projects().empty() && !manager.members().empty());
         editTaskButton->setEnabled(false);
+        deleteTaskButton->setEnabled(false);
 
+        int done = 0;
+        int inProgress = 0;
+        int overdue = 0;
+        const std::string today = QDate::currentDate().toString(Qt::ISODate).toStdString();
         taskTable->setRowCount(0);
+        taskTable->setColumnHidden(1, projectId != 0);
         for (const Task& task : manager.tasks()) {
-            if (task.projectId() != projectId || (filter != 0 && static_cast<int>(task.status()) != filter)) {
+            if (projectId && task.projectId() != projectId) {
+                continue;
+            }
+            if (memberId && task.memberId() != memberId) {
+                continue;
+            }
+            if (filter && static_cast<int>(task.status()) != filter) {
                 continue;
             }
 
-            const TeamMember* member = manager.findMember(task.memberId());
-            const int row = taskTable->rowCount();
-            taskTable->insertRow(row);
-
-            auto* title = new QTableWidgetItem(QString::fromStdString(task.title()));
-            title->setData(Qt::UserRole, task.id());
-            taskTable->setItem(row, 0, title);
-            taskTable->setItem(row, 1, new QTableWidgetItem(QString::fromStdString(member->name)));
-            taskTable->setItem(row, 2, new QTableWidgetItem(QString::fromStdString(task.deadline())));
-            taskTable->setItem(row, 3, new QTableWidgetItem(QString::fromUtf8(priorityName(task.priority()))));
-            taskTable->setItem(row, 4, new QTableWidgetItem(QString::fromUtf8(statusName(task.status()))));
+            // Даты в формате ГГГГ-ММ-ДД можно сравнивать как строки.
+            const bool late = task.status() != Status::Done && task.deadline() < today;
+            if (late) {
+                ++overdue;
+            }
+            if (task.status() == Status::Done) {
+                ++done;
+            } else if (task.status() == Status::InProgress) {
+                ++inProgress;
+            }
+            addTaskRow(task, late);
         }
 
+        statistics->setText(QString("Показано: %1     Выполнено: %2     В работе: %3     Просрочено: %4").arg(taskTable->rowCount()).arg(done).arg(inProgress).arg(overdue));
         QString message;
-        if (!project) {
+        if (manager.projects().empty()) {
             message = "Создайте проект, чтобы добавить задачи.";
-        }
-        else if (manager.members().empty()) {
+        } else if (manager.members().empty()) {
             message = "Добавьте исполнителя, чтобы создать задачу.";
+        } else if (taskTable->rowCount() == 0) {
+            message = memberId || filter ? "Нет задач с выбранными фильтрами." : "Пока нет задач.";
         }
-        else if (taskTable->rowCount() == 0) {
-            message = filter == 0 ? "В проекте пока нет задач." : "Нет задач с выбранным статусом.";
-        }
-
         emptyMessage->setText(message);
         emptyMessage->setVisible(!message.isEmpty());
     }
@@ -199,55 +272,122 @@ private:
         return true;
     }
 
-    void addProject() {
-        const QString name = QInputDialog::getText(this, "Новый проект", "Название проекта").trimmed();
-        if (name.isEmpty()) {
+    bool confirmRemoval(const QString& message) {
+        QMessageBox box(QMessageBox::Warning, "Подтверждение удаления", message, QMessageBox::NoButton, this);
+        box.setTextFormat(Qt::PlainText);
+        auto* remove = box.addButton("Удалить", QMessageBox::DestructiveRole);
+        auto* cancel = box.addButton("Отмена", QMessageBox::RejectRole);
+        box.setDefaultButton(cancel);
+        box.setEscapeButton(cancel);
+        box.exec();
+        return box.clickedButton() == remove;
+    }
+
+    void editProject(int id) {
+        const Project* project = manager.findProject(id);
+        const QString currentName = project ? QString::fromStdString(project->name) : QString();
+        const QString name = QInputDialog::getText(this, project ? "Переименовать проект" : "Новый проект", "Название проекта", QLineEdit::Normal, currentName).trimmed();
+        if (name.isEmpty() || name == currentName) {
             return;
         }
 
-        TaskManager updatedManager = manager;
-        const int projectId = updatedManager.addProject(name.toStdString());
-
-        if (saveChanges(std::move(updatedManager))) {
-            refreshProjects(projectId);
+        TaskManager updated = manager;
+        if (!project) {
+            id = updated.addProject(name.toStdString());
+        } else if (!updated.renameProject(id, name.toStdString())) {
+            return;
+        }
+        if (id && saveChanges(std::move(updated))) {
+            refreshLists(id, selectedId(memberList));
         }
     }
 
-    void addMember() {
-        const QString name = QInputDialog::getText(this, "Новый исполнитель", "Имя исполнителя").trimmed();
-        if (name.isEmpty()) {
+    void deleteProject() {
+        const int id = selectedId(projectList);
+        const Project* project = manager.findProject(id);
+        if (!project) {
+            return;
+        }
+        const int count = manager.projectTaskCount(id);
+        QString message = QString("Удалить проект «%1»?").arg(QString::fromStdString(project->name));
+        if (count > 0) {
+            message += QString("\nБудут удалены все задачи проекта, включая скрытые фильтрами. Всего задач: %1.").arg(count);
+        }
+        if (!confirmRemoval(message)) {
+            return;
+        }
+        TaskManager updated = manager;
+        if (updated.deleteProject(id) && saveChanges(std::move(updated))) {
+            refreshLists(0, selectedId(memberList));
+        }
+    }
+
+    void editMember(int id) {
+        const TeamMember* member = manager.findMember(id);
+        const QString currentName = member ? QString::fromStdString(member->name) : QString();
+        const QString name = QInputDialog::getText(this, member ? "Изменить имя" : "Новый исполнитель", "Имя исполнителя", QLineEdit::Normal, currentName).trimmed();
+        if (name.isEmpty() || name == currentName) {
             return;
         }
 
-        TaskManager updatedManager = manager;
-        updatedManager.addMember(name.toStdString());
+        TaskManager updated = manager;
+        if (!member) {
+            id = updated.addMember(name.toStdString());
+        } else if (!updated.renameMember(id, name.toStdString())) {
+            return;
+        }
+        if (id && saveChanges(std::move(updated))) {
+            refreshLists(selectedId(projectList), selectedId(memberList));
+        }
+    }
 
-        if (saveChanges(std::move(updatedManager))) {
+    void deleteMember() {
+        const int id = selectedId(memberList);
+        const TeamMember* member = manager.findMember(id);
+        if (!member) {
+            return;
+        }
+        TaskManager updated = manager;
+        if (!updated.deleteMember(id)) {
+            QMessageBox::information(this, "Исполнитель занят", "Сначала переназначьте или удалите все задачи исполнителя, включая завершённые. Для просмотра выберите «Все проекты» и «Все статусы».");
+            return;
+        }
+        if (!confirmRemoval(QString("Удалить исполнителя «%1»?").arg(QString::fromStdString(member->name)))) {
+            return;
+        }
+        if (saveChanges(std::move(updated))) {
+            refreshLists(selectedId(projectList), 0);
+        }
+    }
+
+    void deleteTask() {
+        const int id = selectedTaskId();
+        const Task* task = manager.findTask(id);
+        if (!task || !confirmRemoval(QString("Удалить задачу «%1»?").arg(QString::fromStdString(task->title())))) {
+            return;
+        }
+        TaskManager updated = manager;
+        if (updated.deleteTask(id) && saveChanges(std::move(updated))) {
             refreshTasks();
         }
     }
 
     void openSelectedTask() {
-        const int taskId = selectedTaskId();
-        if (taskId != 0) {
-            openTaskForm(taskId);
+        const Task* task = manager.findTask(selectedTaskId());
+        if (task) {
+            openTaskForm(task);
         }
     }
 
-    void openTaskForm(int taskId) {
-        const Task* task = nullptr;
-        if (taskId != 0) {
-            const auto& tasks = manager.tasks();
-            const auto found = std::find_if(tasks.begin(), tasks.end(), [taskId](const Task& item) {
-                return item.id() == taskId;
-                });
-
-            if (found == tasks.end()) {
-                return;
-            }
-            task = &*found;
+    void selectValue(QComboBox* box, int value) {
+        const int index = box->findData(value);
+        if (index >= 0) {
+            box->setCurrentIndex(index);
         }
+    }
 
+    void openTaskForm(const Task* task) {
+        const int taskId = task ? task->id() : 0;
         QDialog dialog(this);
         dialog.setWindowTitle(task ? "Редактирование задачи" : "Новая задача");
         dialog.setMinimumWidth(420);
@@ -271,19 +411,21 @@ private:
         deadline->setCalendarPopup(true);
         deadline->setDateRange(QDate(1, 1, 1), QDate(9999, 12, 31));
 
-        priority->addItem("Низкий", static_cast<int>(Priority::Low));
-        priority->addItem("Обычный", static_cast<int>(Priority::Normal));
-        priority->addItem("Высокий", static_cast<int>(Priority::High));
+        for (Priority level : {Priority::Low, Priority::Normal, Priority::High}) {
+            priority->addItem(QString::fromUtf8(priorityName(level)), static_cast<int>(level));
+        }
         addStatuses(*status);
 
-        projectBox->setCurrentIndex(projectBox->findData(task ? task->projectId() : selectedProjectId()));
-        priority->setCurrentIndex(priority->findData(static_cast<int>(task ? task->priority() : Priority::Normal)));
+        const int projectFilter = selectedId(projectList);
+        const int memberFilter = selectedId(memberList);
+        selectValue(projectBox, task ? task->projectId() : projectFilter);
+        selectValue(memberBox, task ? task->memberId() : memberFilter);
+        selectValue(priority, static_cast<int>(task ? task->priority() : Priority::Normal));
 
         if (task) {
             title->setText(QString::fromStdString(task->title()));
-            memberBox->setCurrentIndex(memberBox->findData(task->memberId()));
             deadline->setDate(QDate::fromString(QString::fromStdString(task->deadline()), Qt::ISODate));
-            status->setCurrentIndex(status->findData(static_cast<int>(task->status())));
+            selectValue(status, static_cast<int>(task->status()));
         }
 
         form.addRow("Название", title);
@@ -301,7 +443,7 @@ private:
 
         connect(title, &QLineEdit::textChanged, saveButton, [saveButton](const QString& text) {
             saveButton->setEnabled(!text.trimmed().isEmpty());
-            });
+        });
         connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         form.addRow(buttons);
@@ -332,7 +474,10 @@ private:
         updatedManager.changeTaskStatus(savedTaskId, taskStatus);
 
         if (saveChanges(std::move(updatedManager))) {
-            refreshProjects(projectId);
+            if (!taskId && statusFilter->currentData() != status->currentData()) {
+                statusFilter->setCurrentIndex(0);
+            }
+            refreshLists(projectFilter ? projectId : 0, memberFilter ? memberId : 0);
         }
     }
 };
