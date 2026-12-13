@@ -20,6 +20,13 @@ protected:
         fs::current_path(testDirectory);
     }
 
+    bool writeFile(const std::string& contents) {
+        std::ofstream output("tasks.txt");
+        output << contents;
+        output.close();
+        return output.good();
+    }
+
     void TearDown() override {
         fs::current_path(originalDirectory);
         if (!testDirectory.empty()) {
@@ -100,10 +107,7 @@ TEST_F(StorageTest, CorruptFileDoesNotReplaceCurrentData) {
     };
     for (const auto& data : invalidFiles) {
         SCOPED_TRACE(data);
-        std::ofstream output("tasks.txt");
-        output << data;
-        output.close();
-        ASSERT_TRUE(output);
+        ASSERT_TRUE(writeFile(data));
         EXPECT_FALSE(loadData(manager));
         ASSERT_EQ(manager.projects().size(), 1u);
         EXPECT_EQ(manager.projects().front().name, "Исходный проект");
@@ -124,4 +128,82 @@ TEST_F(StorageTest, FailedSavePreservesPreviousFile) {
     ASSERT_TRUE(loadData(loaded));
     ASSERT_EQ(loaded.projects().size(), 1u);
     EXPECT_EQ(loaded.projects().front().name, "Первый проект");
+}
+
+TEST_F(StorageTest, LoadingEmptyListsClearsPreviousData) {
+    TaskManager empty;
+    ASSERT_TRUE(saveData(empty));
+    TaskManager manager;
+    manager.addProject("Сайт");
+    manager.addMember("Даша");
+    ASSERT_TRUE(manager.addTask(1, 1, "Меню", "2026-12-22", Priority::Normal));
+
+    ASSERT_TRUE(loadData(manager));
+    EXPECT_TRUE(manager.projects().empty());
+    EXPECT_TRUE(manager.members().empty());
+    EXPECT_TRUE(manager.tasks().empty());
+}
+
+TEST_F(StorageTest, NumberingContinuesAfterRestart) {
+    TaskManager original;
+    original.addProject("Сайт");
+    original.addMember("Миша");
+    ASSERT_TRUE(original.addTask(1, 1, "Новости", "2026-12-22", Priority::Normal));
+    ASSERT_TRUE(saveData(original));
+
+    TaskManager loaded;
+    ASSERT_TRUE(loadData(loaded));
+    EXPECT_EQ(loaded.addProject("Практика"), 2);
+    EXPECT_EQ(loaded.addMember("Даша"), 2);
+    ASSERT_TRUE(loaded.addTask(2, 2, "Отчёт", "2026-12-23", Priority::High));
+    ASSERT_EQ(loaded.tasks().size(), 2u);
+    EXPECT_EQ(loaded.tasks()[0].title(), "Новости");
+    EXPECT_EQ(loaded.tasks()[1].id(), 2);
+}
+
+TEST_F(StorageTest, ReadsLastTaskWithoutFinalNewline) {
+    ASSERT_TRUE(writeFile("TEAM_TASKS 1\nP \"Сайт\"\nM \"Миша\"\nT 1 1 3 2 2026-12-21 \"Сдать макет\""));
+    TaskManager manager;
+    ASSERT_TRUE(loadData(manager));
+    ASSERT_EQ(manager.tasks().size(), 1u);
+    const Task& task = manager.tasks().front();
+    EXPECT_EQ(task.title(), "Сдать макет");
+    EXPECT_EQ(task.priority(), Priority::High);
+    EXPECT_EQ(task.status(), Status::InProgress);
+}
+
+TEST_F(StorageTest, EmptyFileIsNotAValidSave) {
+    ASSERT_TRUE(writeFile(""));
+    TaskManager manager;
+    EXPECT_FALSE(loadData(manager));
+}
+
+TEST_F(StorageTest, RejectsUnfinishedTaskTitle) {
+    ASSERT_TRUE(writeFile("TEAM_TASKS 1\nP \"Сайт\"\nM \"Даша\"\nT 1 1 2 1 2026-12-21 \"Проверить"));
+    TaskManager manager;
+    EXPECT_FALSE(loadData(manager));
+    EXPECT_TRUE(manager.projects().empty());
+    EXPECT_TRUE(manager.members().empty());
+    EXPECT_TRUE(manager.tasks().empty());
+}
+
+TEST_F(StorageTest, RejectsBlankTaskTitle) {
+    ASSERT_TRUE(writeFile("TEAM_TASKS 1\nP \"Сайт\"\nM \"Даша\"\nT 1 1 2 1 2026-12-21 \"  \t \"\n"));
+    TaskManager manager;
+    EXPECT_FALSE(loadData(manager));
+}
+
+TEST_F(StorageTest, RejectsTaskWithMissingProject) {
+    ASSERT_TRUE(writeFile("TEAM_TASKS 1\nP \"Сайт\"\nM \"Даша\"\nT 2 1 2 1 2026-12-21 \"Меню\"\n"));
+    TaskManager manager;
+    EXPECT_FALSE(loadData(manager));
+}
+
+TEST_F(StorageTest, RemovesTemporaryFileWhenRenameFails) {
+    ASSERT_TRUE(fs::create_directory("tasks.txt"));
+    TaskManager manager;
+    manager.addProject("Сайт");
+    EXPECT_FALSE(saveData(manager));
+    EXPECT_TRUE(fs::is_directory("tasks.txt"));
+    EXPECT_FALSE(fs::exists("tasks.txt.tmp"));
 }

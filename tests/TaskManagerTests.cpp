@@ -19,6 +19,50 @@ TEST(DeadlineTest, RejectsMalformedDates) {
     }
 }
 
+TEST(DeadlineTest, ChecksLastDayOfEveryMonth) {
+    const int lastDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    for (int month = 1; month <= 12; ++month) {
+        std::string prefix = month < 10 ? "2026-0" : "2026-";
+        prefix += std::to_string(month) + "-";
+        int lastDay = lastDays[month - 1];
+        EXPECT_TRUE(isValidDeadline(prefix + std::to_string(lastDay))) << prefix;
+        EXPECT_FALSE(isValidDeadline(prefix + std::to_string(lastDay + 1))) << prefix;
+    }
+}
+
+TEST(TaskManagerTest, PriorityNames) {
+    EXPECT_STREQ(priorityName(Priority::Low), "Низкий");
+    EXPECT_STREQ(priorityName(Priority::Normal), "Обычный");
+    EXPECT_STREQ(priorityName(Priority::High), "Высокий");
+}
+
+TEST(TaskManagerTest, StatusNames) {
+    EXPECT_STREQ(statusName(Status::New), "Новая");
+    EXPECT_STREQ(statusName(Status::InProgress), "В работе");
+    EXPECT_STREQ(statusName(Status::Done), "Готово");
+}
+
+TEST(TaskManagerTest, CannotCreateTaskBeforeProject) {
+    TaskManager manager;
+    int memberId = manager.addMember("Даша");
+    EXPECT_FALSE(manager.addTask(1, memberId, "Макет", "2026-12-20", Priority::High));
+    EXPECT_TRUE(manager.tasks().empty());
+}
+
+TEST(TaskManagerTest, MembersWithSameNameHaveSeparateTasks) {
+    TaskManager manager;
+    int projectId = manager.addProject("Сайт");
+    int first = manager.addMember("Саша");
+    int second = manager.addMember("Саша");
+    ASSERT_NE(first, second);
+
+    ASSERT_TRUE(manager.addTask(projectId, first, "Меню", "2026-12-20", Priority::Normal));
+    ASSERT_TRUE(manager.addTask(projectId, second, "Новости", "2026-12-21", Priority::Normal));
+    ASSERT_EQ(manager.tasks().size(), 2u);
+    EXPECT_EQ(manager.tasks()[0].memberId(), first);
+    EXPECT_EQ(manager.tasks()[1].memberId(), second);
+}
+
 TEST(TaskManagerTest, NumbersProjectsAndMembersIndependently) {
     TaskManager manager;
     EXPECT_EQ(manager.addProject("Сайт"), 1);
@@ -92,6 +136,38 @@ TEST_F(TaskTest, EditingKeepsIdAndStatusWhenReassigningTask) {
     EXPECT_EQ(task.title(), "Проверить отчёт");
     EXPECT_EQ(task.deadline(), "2026-12-24");
     EXPECT_EQ(task.priority(), Priority::High);
+}
+
+TEST_F(TaskTest, TaskNumbersContinueAcrossProjects) {
+    int otherProject = manager.addProject("Практика");
+    ASSERT_TRUE(manager.addTask(otherProject, memberId, "Отчёт", "2026-12-23", Priority::High));
+    ASSERT_TRUE(manager.addTask(projectId, memberId, "Меню", "2026-12-24", Priority::Low));
+    ASSERT_EQ(manager.tasks().size(), 3u);
+    EXPECT_EQ(manager.tasks()[1].id(), 2);
+    EXPECT_EQ(manager.tasks()[1].projectId(), otherProject);
+    EXPECT_EQ(manager.tasks()[2].id(), 3);
+    EXPECT_EQ(manager.tasks()[2].projectId(), projectId);
+}
+
+TEST_F(TaskTest, EditingSecondTaskLeavesFirstUnchanged) {
+    ASSERT_TRUE(manager.addTask(projectId, memberId, "Макет", "2026-12-23", Priority::Low));
+    ASSERT_TRUE(manager.editTask(2, projectId, memberId, "Новый макет", "2026-12-25", Priority::High));
+    ASSERT_EQ(manager.tasks().size(), 2u);
+    EXPECT_EQ(manager.tasks()[0].title(), "Проверить ссылки");
+    EXPECT_EQ(manager.tasks()[0].deadline(), "2026-12-22");
+    EXPECT_EQ(manager.tasks()[0].priority(), Priority::Normal);
+    EXPECT_EQ(manager.tasks()[1].title(), "Новый макет");
+    EXPECT_EQ(manager.tasks()[1].id(), 2);
+}
+
+TEST_F(TaskTest, CompletedTaskCanReturnToWork) {
+    ASSERT_TRUE(manager.changeTaskStatus(1, Status::InProgress));
+    ASSERT_TRUE(manager.changeTaskStatus(1, Status::Done));
+    ASSERT_EQ(manager.tasks().front().status(), Status::Done);
+    ASSERT_TRUE(manager.changeTaskStatus(1, Status::InProgress));
+    ASSERT_EQ(manager.tasks().size(), 1u);
+    EXPECT_EQ(manager.tasks().front().status(), Status::InProgress);
+    EXPECT_EQ(manager.tasks().front().memberId(), memberId);
 }
 
 TEST_F(TaskTest, FailedEditLeavesTaskIntact) {
